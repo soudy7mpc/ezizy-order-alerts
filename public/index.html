@@ -64,10 +64,48 @@
     function statusClass(s){return "status "+String(s||'').toLowerCase().replace(/[^a-z]/g,'')}
     function setErr(m){const b=document.getElementById('errorBox'); b.style.display=m?'block':'none'; b.textContent=m||''}
 
+    const DEMO_ORDERS = [
+      { invoice_no: "1042", customer_name: "أحمد محمد", total_amount: "350.00", order_status: "new", created_at: new Date(Date.now()-15*60e3).toISOString() },
+      { invoice_no: "1041", customer_name: "سارة علي", total_amount: "820.00", order_status: "processing", created_at: new Date(Date.now()-2*3600e3).toISOString() },
+      { invoice_no: "1040", customer_name: "خالد حسن", total_amount: "210.00", order_status: "delivered", created_at: new Date(Date.now()-26*3600e3).toISOString() }
+    ];
+    const DEMO_ALERTS = [
+      { event: "order.created", received_at: new Date(Date.now()-15*60e3).toISOString(), store_id: "demo", data: { id: 1042 }, test: false },
+      { event: "order.updated", received_at: new Date(Date.now()-90*60e3).toISOString(), store_id: "demo", data: { id: 1041, status: "processing" }, test: false }
+    ];
+
+    function renderOrders(list, demo=false) {
+      document.getElementById('orders').innerHTML = list.length ? list.map(o => `
+        <div class="row">
+          <div>
+            <div class="title">طلب #${esc(o.invoice_no || o.id)} ${demo ? '<span class="sub">(تجريبي)</span>' : ''}</div>
+            <div class="sub">${esc(o.customer_name || 'عميل')} — ${esc(o.total_amount)} — ${esc(fmtTime(o.created_at))}</div>
+          </div>
+          <span class="${statusClass(o.order_status)}">${esc(o.order_status || 'unknown')}</span>
+        </div>`).join('') : '<div class="empty">لا توجد طلبات بعد.</div>';
+    }
+    function renderAlerts(alerts, demo=false) {
+      document.getElementById('alerts').innerHTML = alerts.length ? alerts.map(a => `
+        <div class="alert">
+          <div class="alert-top">
+            <div class="event">${esc(a.event)} ${a.test ? '<span class="sub">(اختبار)</span>' : ''} ${demo ? '<span class="sub">(تجريبي)</span>' : ''}</div>
+            <div class="time">${esc(fmtTime(a.received_at || a.occurred_at))}</div>
+          </div>
+          <div class="sub">store: ${esc(a.store_id || '')} ${a.data && a.data.id ? '— id: '+esc(a.data.id) : ''}</div>
+        </div>`).join('') : '<div class="empty">لا توجد تنبيهات Webhook بعد.</div>';
+    }
+
     async function load() {
       setErr('');
       document.getElementById('msg').textContent = 'جاري التحديث...';
       const params = location.search.replace(/^\?/, '');
+      if (!params) {
+        renderOrders(DEMO_ORDERS, true);
+        renderAlerts(DEMO_ALERTS, true);
+        document.getElementById('timePill').textContent = 'آخر تحديث: ' + new Date().toLocaleTimeString('ar-EG');
+        document.getElementById('msg').textContent = 'وضع العرض التجريبي';
+        return;
+      }
       try {
         const [ordersRes, alertsRes] = await Promise.all([
           fetch('/api/orders?' + params),
@@ -77,37 +115,25 @@
         const alertsBody = await alertsRes.json().catch(()=>({}));
 
         if (!ordersRes.ok) {
-          document.getElementById('orders').innerHTML = `<div class="empty">تعذر تحميل الطلبات: ${esc(ordersBody.message || ordersBody.error || ordersRes.status)}</div>`;
+          renderOrders(DEMO_ORDERS, true);
+          setErr('تعذر تحميل الطلبات المباشرة: ' + (ordersBody.message || ordersBody.error || ordersRes.status) + ' — يتم عرض بيانات تجريبية.');
         } else {
           const list = ordersBody.orders || ordersBody.data || [];
-          document.getElementById('orders').innerHTML = list.length ? list.map(o => `
-            <div class="row">
-              <div>
-                <div class="title">طلب #${esc(o.invoice_no || o.id)}</div>
-                <div class="sub">${esc(o.customer_name || 'عميل')} — ${esc(o.total_amount)} — ${esc(fmtTime(o.created_at))}</div>
-              </div>
-              <span class="${statusClass(o.order_status)}">${esc(o.order_status || 'unknown')}</span>
-            </div>`).join('') : '<div class="empty">لا توجد طلبات بعد.</div>';
+          renderOrders(list, false);
         }
 
         if (!alertsRes.ok) {
-          document.getElementById('alerts').innerHTML = `<div class="empty">تعذر تحميل التنبيهات: ${esc(alertsBody.error || alertsRes.status)}</div>`;
+          renderAlerts(DEMO_ALERTS, true);
         } else {
-          const alerts = alertsBody.alerts || [];
-          document.getElementById('alerts').innerHTML = alerts.length ? alerts.map(a => `
-            <div class="alert">
-              <div class="alert-top">
-                <div class="event">${esc(a.event)} ${a.test ? '<span class="sub">(اختبار)</span>' : ''}</div>
-                <div class="time">${esc(fmtTime(a.received_at || a.occurred_at))}</div>
-              </div>
-              <div class="sub">store: ${esc(a.store_id || '')} ${a.data && a.data.id ? '— id: '+esc(a.data.id) : ''}</div>
-            </div>`).join('') : '<div class="empty">لا توجد تنبيهات Webhook بعد.</div>';
+          renderAlerts(alertsBody.alerts || [], false);
         }
         document.getElementById('timePill').textContent = 'آخر تحديث: ' + new Date().toLocaleTimeString('ar-EG');
         document.getElementById('msg').textContent = '';
       } catch (e) {
-        setErr('خطأ في الاتصال: ' + e.message);
-        document.getElementById('msg').textContent = '';
+        renderOrders(DEMO_ORDERS, true);
+        renderAlerts(DEMO_ALERTS, true);
+        setErr('تعذر الاتصال بالخادم، يتم عرض بيانات تجريبية.');
+        document.getElementById('msg').textContent = 'وضع العرض التجريبي';
       }
     }
     document.getElementById('refreshBtn').addEventListener('click', load);
